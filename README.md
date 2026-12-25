@@ -11,15 +11,18 @@
 **Live:** https://baditaflorin.github.io/mesh-lunch-roulette/
 
 Open the link on any device. The first view is the real shared roster: add the
-people in the room and press **Choose this week's table**. The algorithm
-prioritizes people who have never met, falls back to longest-time-since for
-the rest, and handles odd team sizes with a wildcard **triple**. **Choose
-another table** gives the same week a new deterministic seed when the group
-wants to reconsider.
+people in the room and press **Choose this week's table**. While the list stays
+the same, nobody gets the same person twice before everybody has met everybody.
+With an odd number of people one table has three, and there two people can meet
+again a little sooner. When somebody joins or leaves, as few pairs as possible
+come again. **Choose another table** shows another table that is just as good,
+if there is one. On Monday the next week begins; the past weeks stay as they were.
 
 The same room can be opened on every team member's device. The live roster,
 decision, and result are replicated peer-to-peer with Yjs, so any peer's view
-is authoritative and the pairing is deterministic given the same inputs.
+is authoritative and the pairing is deterministic given the same inputs. Each
+phone also keeps a copy of the room in its own browser storage, so the list and
+the past weeks are still there next week.
 
 ## The experience
 
@@ -36,17 +39,21 @@ is authoritative and the pairing is deterministic given the same inputs.
 1. The team's data lives in a Yjs document:
    - `Y.Array<string>("roster")` — names.
    - `Y.Map<weekISO, Pairing>("history")` — past pairings.
-   - `Y.Map<string, {currentWeek, seedBump}>("state")`.
-2. Pressing **Choose this week's table** runs a **weighted greedy** matching:
-   - Edge weights = `weeksSinceLastPaired(a, b)`, `Infinity` if never paired,
-     ×0.0001 penalty if paired within the last K weeks.
-   - Sort `(weight desc, stableTiebreak asc)`; greedy pick.
-   - Odd N → remove the most-constrained person, attach as a **wildcard
-     triple** to a seed-chosen pair.
+   - `Y.Map<string, {currentWeek, seedBump}>("state")` — how often this week's
+     table was chosen again.
+2. Pressing **Choose this week's table** uses the **circle method** of
+   tournament tables (`rounds.ts`): one person keeps the seat, all the others
+   move one seat on, so N people need N - 1 weeks.
+   - The seats are saved with each week, so the next week goes on from there.
+     A newcomer takes a free seat. 300 other seatings are tried too, and the one
+     with the fewest repeats, as late as possible, wins.
+   - Odd N → one seat is empty. Whoever sits across from it is the guest at
+     another table (a **triple**), everybody once before anybody is it twice.
 3. Pairings are keyed by **ISO week strings** (for example `2026-W19`) and
    remain stable across timezones up to the ~12-hour boundary.
 
-Algorithm details: [ADR 0002](docs/adr/0002-weighted-greedy-matching.md).
+The first version was greedy and often repeated a pair too early:
+[ADR 0002](docs/adr/0002-weighted-greedy-matching.md).
 Period key details: [ADR 0003](docs/adr/0003-iso-week-period-key.md).
 
 ## Privacy threat model
@@ -99,7 +106,6 @@ MESH_RUN_LEAK_TEST=1 MESH_LEAK_DURATION_MS=5000 npm run test:leak
 
 - **Room ID** — the team key.
 - **Your name** — kept locally to highlight your table.
-- **Freshness window** — 1–12 weeks; how long before repeats are unpenalized.
 - **Clear pairing history** — wipes `Y.Map<history>` for the team.
 
 ## ADRs

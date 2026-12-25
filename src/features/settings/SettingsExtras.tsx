@@ -1,13 +1,11 @@
 import { MeshButton, MeshNameInput } from "@baditaflorin/mesh-common";
 
 type Props = {
-  lookback: number;
-  onLookbackChange: (next: number) => void;
   myName: string;
   onMyNameChange: (next: string) => void;
 };
 
-export function SettingsExtras({ lookback, onLookbackChange, myName, onMyNameChange }: Props) {
+export function SettingsExtras({ myName, onMyNameChange }: Props) {
   const clearHistory = () => {
     const fn = (window as unknown as { __lunchClearHistory?: () => void }).__lunchClearHistory;
     if (fn) fn();
@@ -25,20 +23,8 @@ export function SettingsExtras({ lookback, onLookbackChange, myName, onMyNameCha
         maxLength={48}
       />
 
-      <label>
-        <span>Freshness window — {lookback} weeks</span>
-        <input
-          type="range"
-          min={1}
-          max={12}
-          step={1}
-          value={lookback}
-          onChange={(e) => onLookbackChange(Number(e.target.value))}
-        />
-      </label>
-
       <p className="mesh-settings-help">
-        A longer window keeps recent tables apart before allowing a repeat. Default: 4 weeks.
+        Each phone keeps a copy of the list and the past tables, so they are still here next week.
       </p>
 
       <MeshButton type="button" variant="danger" size="sm" onClick={clearHistory}>
