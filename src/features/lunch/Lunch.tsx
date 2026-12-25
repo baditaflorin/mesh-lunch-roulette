@@ -14,7 +14,6 @@ import { isoWeek, pairWeek, type History, type Pairing } from "./pairing";
 
 type Props = {
   roomId: string;
-  lookbackWeeks: number;
   myName: string;
 };
 
@@ -29,11 +28,18 @@ function awarenessFor(provider: unknown): Awareness | null {
   return awareness ?? null;
 }
 
-export function Lunch({ roomId, lookbackWeeks, myName }: Props) {
+export function Lunch({ roomId, myName }: Props) {
   const [newName, setNewName] = useState("");
   const [, setRevision] = useState(0);
   const [peerCount, setPeerCount] = useState(0);
+  const [noOther, setNoOther] = useState(false);
   const refresh = useCallback(() => setRevision((revision) => revision + 1), []);
+
+  // The page can stay open for days: look at the calendar every minute.
+  useEffect(() => {
+    const timer = setInterval(refresh, 60_000);
+    return () => clearInterval(timer);
+  }, [refresh]);
 
   // The board is intentionally live from the first render. The shared roster
   // is the product's entry point, not an empty preflight screen hidden behind
@@ -82,13 +88,14 @@ export function Lunch({ roomId, lookbackWeeks, myName }: Props) {
     return () => awareness?.off("change", update);
   }, [mesh]);
 
-  const roster = mesh.roster.toArray();
+  const roster = [...new Set(mesh.roster.toArray())];
   const history: History = {};
   mesh.history.forEach((value, key) => {
     history[key] = value;
   });
-  const currentWeek = mesh.state.get("week")?.currentWeek ?? isoWeek(new Date());
-  const seedBump = mesh.state.get("week")?.seedBump ?? 0;
+  const currentWeek = isoWeek(new Date());
+  const chosen = mesh.state.get("week");
+  const seedBump = chosen?.currentWeek === currentWeek ? (chosen.seedBump ?? 0) : 0;
   const thisWeek = history[currentWeek];
   const pastWeeks = Object.keys(history)
     .filter((week) => week !== currentWeek)
@@ -120,22 +127,25 @@ export function Lunch({ roomId, lookbackWeeks, myName }: Props) {
 
   const removeName = useCallback(
     (name: string) => {
-      const index = roster.indexOf(name);
-      if (index >= 0) mesh.roster.delete(index, 1);
+      // Two phones may have added the same name.
+      for (let i = mesh.roster.length - 1; i >= 0; i--) {
+        if (mesh.roster.get(i) === name) mesh.roster.delete(i, 1);
+      }
     },
-    [mesh.roster, roster],
+    [mesh.roster],
   );
 
   const pair = useCallback(
     (rePair = false) => {
       const seed = rePair ? seedBump + 1 : seedBump;
-      const result = pairWeek(mesh.roster.toArray(), history, currentWeek, lookbackWeeks, seed);
+      const result = pairWeek(mesh.roster.toArray(), history, currentWeek, seed);
+      setNoOther(rePair && JSON.stringify(result) === JSON.stringify(history[currentWeek]));
       mesh.room.doc.transact(() => {
         mesh.history.set(currentWeek, result);
         mesh.state.set("week", { currentWeek, seedBump: seed });
       });
     },
-    [currentWeek, history, lookbackWeeks, mesh, seedBump],
+    [currentWeek, history, mesh, seedBump],
   );
 
   const clearHistory = useCallback(() => {
@@ -181,6 +191,7 @@ export function Lunch({ roomId, lookbackWeeks, myName }: Props) {
             myPair={myPair}
             roster={roster}
             presence={presence}
+            noOther={noOther}
             onRePair={() => pair(true)}
           />
         ) : (
@@ -188,7 +199,7 @@ export function Lunch({ roomId, lookbackWeeks, myName }: Props) {
             className="lunch-launch"
             eyebrow={`Shared lunch decision · Week ${currentWeek}`}
             heading="Make lunch feel less like another meeting."
-            promise="Build one shared table, then make a clear choice for the week. Fresh pairings keep the conversation moving."
+            promise={`Make one list, then choose this week’s tables. ${whatToExpect(roster.length)}`}
             presence={presence}
             preview={
               <RosterEditor
@@ -306,6 +317,7 @@ function PairingOutcome({
   myPair,
   roster,
   presence,
+  noOther,
   onRePair,
 }: {
   currentWeek: string;
@@ -314,15 +326,17 @@ function PairingOutcome({
   myPair: { others: string[]; isTriple: boolean } | null;
   roster: string[];
   presence: React.ReactNode;
+  noOther: boolean;
   onRePair: () => void;
 }) {
+  const tableCount = pairing.pairs.length + (pairing.triples?.length ?? 0);
   return (
     <div className="lunch-outcome">
       <header className="lunch-outcome-header">
         <div>
           <p className="lunch-kicker">Shared decision · Week {currentWeek}</p>
           <h1>The table is set.</h1>
-          <p>Fresh conversations, one clear plan.</p>
+          <p>{whatToExpect(roster.length)}</p>
         </div>
         <div className="lunch-outcome-status">
           {presence}
@@ -346,7 +360,7 @@ function PairingOutcome({
               <h2 id="pairings-title">Pairings with room for a new conversation.</h2>
             </div>
             <MeshStatusPill tone="live" dot>
-              {pairing.pairs.length + (pairing.triples?.length ?? 0)} tables
+              {tableCount} {tableCount === 1 ? "table" : "tables"}
             </MeshStatusPill>
           </div>
 
@@ -395,6 +409,11 @@ function PairingOutcome({
           <MeshButton type="button" variant="secondary" fullWidth onClick={onRePair}>
             Choose another table
           </MeshButton>
+          {noOther && (
+            <p className="lunch-roster-advice" role="status">
+              Every other table would bring people together again sooner.
+            </p>
+          )}
         </MeshSurface>
 
         <MeshSurface as="aside" tone="quiet" padding="lg" className="lunch-roster-summary">
@@ -426,7 +445,9 @@ function PairingHistory({ history, weeks }: { history: History; weeks: string[] 
           <p className="lunch-kicker">Earlier tables</p>
           <h2 id="history-title">Conversation history</h2>
         </div>
-        <MeshStatusPill tone="neutral">{weeks.length} weeks</MeshStatusPill>
+        <MeshStatusPill tone="neutral">
+          {weeks.length} {weeks.length === 1 ? "week" : "weeks"}
+        </MeshStatusPill>
       </div>
       {weeks.map((week) => {
         const pairing = history[week]!;
@@ -450,6 +471,12 @@ function PairingHistory({ history, weeks }: { history: History; weeks: string[] 
       })}
     </MeshSurface>
   );
+}
+
+function whatToExpect(people: number): string {
+  return people % 2 === 0
+    ? "While the list stays the same, nobody gets the same person twice before everybody has met everybody."
+    : "While the list stays the same, no pair comes twice before every pair has had its turn. One table has three people, so two of them can meet again sooner.";
 }
 
 function isPairMine(first: string, second: string, me: string): boolean {
