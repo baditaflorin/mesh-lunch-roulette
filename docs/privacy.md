@@ -17,7 +17,10 @@ friendly first-name-or-nickname into the roster.**
   name choice is also broadcast — when you push your name into the roster
   you've revealed it to the room. The "myName" highlight setting itself
   doesn't broadcast; it just remembers what to highlight in the UI.
-- The **lookback K** (1–12 weeks) is local to your device.
+- A **copy of the room** (the names in the roster and the past weeks) stays in
+  the browser of every phone that was in it, so nobody loses the past weeks
+  when all phones have left. It is not sent anywhere else. To delete it,
+  delete the data of this site in the browser.
 
 ## What the signaling server can see
 
